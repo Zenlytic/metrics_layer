@@ -5,7 +5,8 @@ from typing import TYPE_CHECKING, Union
 import sqlglot
 from sqlglot import expressions as exp
 
-from jinja2 import StrictUndefined, Template, TemplateSyntaxError, UndefinedError
+from jinja2 import StrictUndefined, TemplateSyntaxError, UndefinedError
+from jinja2.sandbox import ImmutableSandboxedEnvironment
 from liquid import Environment as LiquidEnvironment
 from liquid.undefined import StrictUndefined as LiquidStrictUndefined
 
@@ -30,6 +31,10 @@ def _liquid_sql_quote(value) -> str:
     # Looker's sql_quote filter: wrap in single quotes and double any embedded single quote
     return "'" + str(value).replace("'", "''") + "'"
 
+
+# Templates render in Jinja's sandbox with no globals: they only need the attributes passed in.
+_JINJA_ENVIRONMENT = ImmutableSandboxedEnvironment(undefined=StrictUndefined)
+_JINJA_ENVIRONMENT.globals.clear()
 
 # Built once. Strict undefined means a missing attribute raises instead of rendering the else branch
 _LIQUID_ENVIRONMENT = LiquidEnvironment(undefined=LiquidStrictUndefined)
@@ -319,8 +324,7 @@ class View(MetricsLayerBase, SQLReplacement):
             return sql
 
         try:
-            template = Template(sql, undefined=StrictUndefined)
-            return template.render(**replaceable_attributes)
+            return _JINJA_ENVIRONMENT.from_string(sql).render(**replaceable_attributes)
         except (TemplateSyntaxError, UndefinedError):
             # Syntax Jinja does not know (Looker's `contains` or `| sql_quote`) or a Looker-style name
             # (`_user_attributes`): try Looker-style liquid below. Strict undefined keeps missing

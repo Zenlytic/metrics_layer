@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import pytest
 
 
@@ -267,3 +269,35 @@ def test_derived_table_trailing_newline_hash_inputs(connection, monkeypatch):
         assert view.derived_table_sql == "SELECT a\n"
     finally:
         connection.project.set_user({})
+
+
+# Templates that try to reach Python internals
+CODE_EXECUTION_TEMPLATES = [
+    "{{ cycler.__init__.__globals__.os.popen('id').read() }}",
+    "{{ self.__init__.__globals__.__builtins__.__import__('os').popen('id').read() }}",
+    "{{ ''.__class__.__mro__[1].__subclasses__() }}",
+    "{{ user_attributes.__class__.__mro__ }}",
+    "{{ lipsum.__globals__['os'].popen('id').read() }}",
+    "{% for c in ''.__class__.__base__.__subclasses__() %}{{ c }}{% endfor %}",
+    "{{ _user_attributes.__class__ }}",
+    # Not valid Jinja, so these reach the Liquid fallback
+    "{% if _user_attributes.__class__ contains 'dict' %}a{% else %}b{% endif %}",
+    "{{ _user_attributes.__class__ | sql_quote }}",
+]
+
+
+@pytest.mark.query
+@pytest.mark.parametrize("template", CODE_EXECUTION_TEMPLATES)
+def test_templates_cannot_reach_python_internals(template):
+    with patch("os.popen") as popen, patch("subprocess.Popen") as subprocess_popen:
+        rendered = _render(f"SELECT * FROM ({template}) AS a", {"region": "east"})
+    popen.assert_not_called()
+    subprocess_popen.assert_not_called()
+    # Refused templates come back as written, so the query fails in the warehouse instead
+    assert rendered == f"SELECT * FROM ({template}) AS a"
+
+
+@pytest.mark.query
+def test_jinja_globals_are_not_available():
+    assert _render("{{ range(3) | list }}", {}) == "{{ range(3) | list }}"
+    assert _render("{{ namespace() }}", {}) == "{{ namespace() }}"
