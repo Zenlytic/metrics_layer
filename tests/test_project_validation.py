@@ -801,6 +801,29 @@ def test_validation_with_replaced_model_properties(connection, name, value, erro
                 " a simple table reference like 'schema.table'."
             ],
         ),
+        # A subquery whose identifiers use BigQuery backtick quoting (dashed
+        # project ids require it) fails the default-dialect parse; the retry
+        # under the BigQuery dialect is what catches it rather than letting it
+        # slip through unvalidated.
+        (
+            "sql_table_name",
+            "(SELECT intent FROM `my-gcp-project`.my_dataset.my_table)",
+            [
+                "The sql_table_name property in view order_lines contains a SQL expression"
+                " rather than a table name. Use derived_table for SQL expressions, or provide"
+                " a simple table reference like 'schema.table'."
+            ],
+        ),
+        # Same, with T-SQL bracket quoting.
+        (
+            "sql_table_name",
+            "(SELECT * FROM [my_database].[dbo].[my_table])",
+            [
+                "The sql_table_name property in view order_lines contains a SQL expression"
+                " rather than a table name. Use derived_table for SQL expressions, or provide"
+                " a simple table reference like 'schema.table'."
+            ],
+        ),
         (
             "derived_table",
             "test",

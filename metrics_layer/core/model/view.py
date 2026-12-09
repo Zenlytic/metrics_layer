@@ -509,21 +509,30 @@ class View(MetricsLayerBase, SQLReplacement):
         elif "sql_table_name" in self._definition and isinstance(self._definition["sql_table_name"], str):
             raw = self._definition["sql_table_name"]
             if "-- if" not in raw and "ref(" not in raw:
-                try:
-                    parsed = sqlglot.parse_one(raw)
-                    if not isinstance(parsed, (exp.Column, exp.Literal, exp.Dot)):
-                        errors.append(
-                            self._error(
-                                raw,
-                                (
-                                    f"The sql_table_name property in view {self.name} contains a SQL"
-                                    " expression rather than a table name. Use derived_table for SQL"
-                                    " expressions, or provide a simple table reference like 'schema.table'."
-                                ),
-                            )
+                # Parse under the default dialect first, then dialects whose
+                # identifier quoting the default parser rejects (BigQuery
+                # backticks, T-SQL brackets). A subquery wrapped in parentheses
+                # like ``(SELECT ... FROM `proj`.ds.tbl)`` raises a ParseError
+                # under the default dialect; without the retry that error is
+                # swallowed and the invalid value slips through unvalidated.
+                parsed = None
+                for dialect in (None, "bigquery", "tsql"):
+                    try:
+                        parsed = sqlglot.parse_one(raw, read=dialect)
+                        break
+                    except sqlglot.errors.ParseError:
+                        continue
+                if parsed is not None and not isinstance(parsed, (exp.Column, exp.Literal, exp.Dot)):
+                    errors.append(
+                        self._error(
+                            raw,
+                            (
+                                f"The sql_table_name property in view {self.name} contains a SQL"
+                                " expression rather than a table name. Use derived_table for SQL"
+                                " expressions, or provide a simple table reference like 'schema.table'."
+                            ),
                         )
-                except sqlglot.errors.ParseError:
-                    pass
+                    )
 
         if "derived_table" in self._definition:
             derived_table = self._definition["derived_table"]
