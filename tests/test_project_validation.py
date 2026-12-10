@@ -772,6 +772,10 @@ def test_validation_with_replaced_model_properties(connection, name, value, erro
         # Dialect-quoted table names the BigQuery and T-SQL retries parse; they must stay tables.
         ("sql_table_name", "`my-gcp-project`.my_dataset.my_table", []),
         ("sql_table_name", "[my_database].[dbo].[my_table]", []),
+        # The default parse rejects these with a ParseError; the BigQuery and T-SQL tokenizers
+        # raise TokenError, which must not escape validation.
+        ("sql_table_name", "my_database.dbo.[unclosed", []),
+        ("sql_table_name", "`my-gcp-project`.[unclosed", []),
         ("sql_table_name", "REALASSET.V_RI_LOAN_TERMS", []),
         (
             "sql_table_name",

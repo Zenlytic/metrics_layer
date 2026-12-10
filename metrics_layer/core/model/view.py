@@ -515,12 +515,14 @@ class View(MetricsLayerBase, SQLReplacement):
                 # like ``(SELECT ... FROM `proj`.ds.tbl)`` raises a ParseError
                 # under the default dialect; without the retry that error is
                 # swallowed and the invalid value slips through unvalidated.
+                # A dialect whose tokenizer rejects the value (TokenError, e.g. an
+                # unclosed bracket) is skipped like one whose parser does.
                 parsed = None
                 for dialect in (None, "bigquery", "tsql"):
                     try:
                         parsed = sqlglot.parse_one(raw, read=dialect)
                         break
-                    except sqlglot.errors.ParseError:
+                    except sqlglot.errors.SqlglotError:
                         continue
                 if parsed is not None and not isinstance(parsed, (exp.Column, exp.Literal, exp.Dot)):
                     errors.append(
