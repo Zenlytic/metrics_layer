@@ -772,6 +772,9 @@ def test_validation_with_replaced_model_properties(connection, name, value, erro
         # Dialect-quoted table names the BigQuery and T-SQL retries parse; they must stay tables.
         ("sql_table_name", "`my-gcp-project`.my_dataset.my_table", []),
         ("sql_table_name", "[my_database].[dbo].[my_table]", []),
+        # User-attribute templates render to part of a name at query time.
+        ("sql_table_name", "`my-gcp-project`.my_dataset.orders_{{ user_attributes['tenant'] }}", []),
+        ("sql_table_name", "`my-gcp-project`.{{ user_attributes['dataset'] }}.orders", []),
         # The default parse rejects these with a ParseError; the BigQuery and T-SQL tokenizers
         # raise TokenError, which must not escape validation.
         ("sql_table_name", "my_database.dbo.[unclosed", []),
@@ -815,6 +818,16 @@ def test_validation_with_replaced_model_properties(connection, name, value, erro
         (
             "sql_table_name",
             "(SELECT intent FROM `my-gcp-project`.my_dataset.my_table)",
+            [
+                "The sql_table_name property in view order_lines contains a SQL expression"
+                " rather than a table name. Use derived_table for SQL expressions, or provide"
+                " a simple table reference like 'schema.table'."
+            ],
+        ),
+        # A templated subquery is still a subquery.
+        (
+            "sql_table_name",
+            "(SELECT intent FROM `my-gcp-project`.my_dataset.orders_{{ user_attributes['tenant'] }})",
             [
                 "The sql_table_name property in view order_lines contains a SQL expression"
                 " rather than a table name. Use derived_table for SQL expressions, or provide"

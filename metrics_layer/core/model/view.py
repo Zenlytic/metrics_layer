@@ -36,6 +36,11 @@ def _liquid_sql_quote(value) -> str:
 _JINJA_ENVIRONMENT = ImmutableSandboxedEnvironment(undefined=StrictUndefined)
 _JINJA_ENVIRONMENT.globals.clear()
 
+# ``{{ ... }}`` templates (user attributes) render to part of a name at query time. The
+# BigQuery and T-SQL parses that validate ``sql_table_name`` read an unquoted one as an
+# expression, so they see each swapped for a plain identifier.
+_SQL_TABLE_NAME_TEMPLATE = re.compile(r"\{\{.*?\}\}", re.DOTALL)
+
 # Built once. Strict undefined means a missing attribute raises instead of rendering the else branch
 _LIQUID_ENVIRONMENT = LiquidEnvironment(undefined=LiquidStrictUndefined)
 _LIQUID_ENVIRONMENT.add_filter("sql_quote", _liquid_sql_quote)
@@ -515,12 +520,16 @@ class View(MetricsLayerBase, SQLReplacement):
                 # like ``(SELECT ... FROM `proj`.ds.tbl)`` raises a ParseError
                 # under the default dialect; without the retry that error is
                 # swallowed and the invalid value slips through unvalidated.
-                # A dialect whose tokenizer rejects the value (TokenError, e.g. an
-                # unclosed bracket) is skipped like one whose parser does.
+                # The retries see templates swapped for a plain identifier, so a templated
+                # table name stays a table and a templated subquery stays a subquery; the
+                # default parse reads the value as written, as it always has. A dialect
+                # whose tokenizer rejects the value (TokenError, e.g. an unclosed bracket)
+                # is skipped like one whose parser does.
                 parsed = None
+                untemplated = _SQL_TABLE_NAME_TEMPLATE.sub("zenlytic_template", raw)
                 for dialect in (None, "bigquery", "tsql"):
                     try:
-                        parsed = sqlglot.parse_one(raw, read=dialect)
+                        parsed = sqlglot.parse_one(raw if dialect is None else untemplated, read=dialect)
                         break
                     except sqlglot.errors.SqlglotError:
                         continue
