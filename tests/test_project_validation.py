@@ -769,6 +769,9 @@ def test_validation_with_replaced_model_properties(connection, name, value, erro
         ("sql_table_name", '"MY_SCHEMA"."MY_TABLE"', []),
         ("sql_table_name", '"my_database"."my_schema"."my_table"', []),
         ("sql_table_name", "`my_schema`.`my_table`", []),
+        # Dialect-quoted table names the BigQuery and T-SQL retries parse; they must stay tables.
+        ("sql_table_name", "`my-gcp-project`.my_dataset.my_table", []),
+        ("sql_table_name", "[my_database].[dbo].[my_table]", []),
         ("sql_table_name", "REALASSET.V_RI_LOAN_TERMS", []),
         (
             "sql_table_name",
