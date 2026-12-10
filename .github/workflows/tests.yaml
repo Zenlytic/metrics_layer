@@ -4,8 +4,11 @@ on: [push]
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # ubuntu-latest is 26.04, which has no Python 3.9 build for setup-python.
+    runs-on: ubuntu-24.04
     strategy:
+      # One version's failure shouldn't cancel the others' results.
+      fail-fast: false
       matrix:
         python-version: ['3.9', '3.10', '3.11']
 
