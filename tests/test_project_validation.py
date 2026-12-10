@@ -725,6 +725,41 @@ def test_validation_with_replaced_model_properties(connection, name, value, erro
     assert [e["message"] for e in response] == errors
 
 
+SUBQUERY_SQL_TABLE_NAME_ERROR = (
+    "The sql_table_name property in view order_lines contains a SQL expression rather than a table name."
+)
+
+
+@pytest.mark.validation
+@pytest.mark.parametrize(
+    "connection_type,sql_table_name,flagged",
+    [
+        ("BIGQUERY", "(SELECT intent FROM `my-gcp-project`.my_dataset.my_table)", True),
+        ("BIGQUERY", "`my-gcp-project`.my_dataset.my_table", False),
+        ("BIGQUERY", "`my-gcp-project`.my_dataset.orders_{{ user_attributes['tenant'] }}", False),
+        ("SQL_SERVER", "(SELECT * FROM [my_database].[dbo].[my_table])", True),
+        ("SQL_SERVER", "[my_database].[dbo].[my_table]", False),
+        ("SNOWFLAKE", "(SELECT * FROM my_table)", True),
+        ("SNOWFLAKE", '"MY_DB"."PUBLIC"."MY_TABLE"', False),
+        # Another warehouse's quoting doesn't parse in this one: the value is left alone, as it was
+        # before dialect-aware parsing, and the warehouse rejects it at query time.
+        ("SNOWFLAKE", "(SELECT intent FROM `my-gcp-project`.my_dataset.my_table)", False),
+    ],
+)
+def test_sql_table_name_is_parsed_in_its_connections_dialect(
+    fresh_project, connection_type, sql_table_name, flagged
+):
+    # When the view's connection type is known, sql_table_name is parsed in that dialect only.
+    fresh_project.connection_lookup = {"testing_snowflake": connection_type}
+    view = _get_view_by_name(fresh_project, "order_lines")
+    view["sql_table_name"] = sql_table_name
+
+    response = fresh_project.validate_with_replaced_objects(replaced_objects=[view], validate_topics=False)
+
+    subquery_errors = [e for e in response if e["message"].startswith(SUBQUERY_SQL_TABLE_NAME_ERROR)]
+    assert bool(subquery_errors) is flagged, response
+
+
 @pytest.mark.validation
 @pytest.mark.parametrize(
     "name,value,errors",
@@ -769,6 +804,16 @@ def test_validation_with_replaced_model_properties(connection, name, value, erro
         ("sql_table_name", '"MY_SCHEMA"."MY_TABLE"', []),
         ("sql_table_name", '"my_database"."my_schema"."my_table"', []),
         ("sql_table_name", "`my_schema`.`my_table`", []),
+        # Dialect-quoted table names the BigQuery and T-SQL retries parse; they must stay tables.
+        ("sql_table_name", "`my-gcp-project`.my_dataset.my_table", []),
+        ("sql_table_name", "[my_database].[dbo].[my_table]", []),
+        # User-attribute templates render to part of a name at query time.
+        ("sql_table_name", "`my-gcp-project`.my_dataset.orders_{{ user_attributes['tenant'] }}", []),
+        ("sql_table_name", "`my-gcp-project`.{{ user_attributes['dataset'] }}.orders", []),
+        # The default parse rejects these with a ParseError; the BigQuery and T-SQL tokenizers
+        # raise TokenError, which must not escape validation.
+        ("sql_table_name", "my_database.dbo.[unclosed", []),
+        ("sql_table_name", "`my-gcp-project`.[unclosed", []),
         ("sql_table_name", "REALASSET.V_RI_LOAN_TERMS", []),
         (
             "sql_table_name",
@@ -795,6 +840,39 @@ def test_validation_with_replaced_model_properties(connection, name, value, erro
                 ' (PARTITION BY "LOAN_MASTER_ENTITY_IDENTIFIER" ORDER BY'
                 ' "LOAN_TERMS_EFFECTIVE_DATE_ME" DESC) = 1)'
             ),
+            [
+                "The sql_table_name property in view order_lines contains a SQL expression"
+                " rather than a table name. Use derived_table for SQL expressions, or provide"
+                " a simple table reference like 'schema.table'."
+            ],
+        ),
+        # A subquery whose identifiers use BigQuery backtick quoting (dashed
+        # project ids require it) fails the default-dialect parse; the retry
+        # under the BigQuery dialect is what catches it rather than letting it
+        # slip through unvalidated.
+        (
+            "sql_table_name",
+            "(SELECT intent FROM `my-gcp-project`.my_dataset.my_table)",
+            [
+                "The sql_table_name property in view order_lines contains a SQL expression"
+                " rather than a table name. Use derived_table for SQL expressions, or provide"
+                " a simple table reference like 'schema.table'."
+            ],
+        ),
+        # A templated subquery is still a subquery.
+        (
+            "sql_table_name",
+            "(SELECT intent FROM `my-gcp-project`.my_dataset.orders_{{ user_attributes['tenant'] }})",
+            [
+                "The sql_table_name property in view order_lines contains a SQL expression"
+                " rather than a table name. Use derived_table for SQL expressions, or provide"
+                " a simple table reference like 'schema.table'."
+            ],
+        ),
+        # Same, with T-SQL bracket quoting.
+        (
+            "sql_table_name",
+            "(SELECT * FROM [my_database].[dbo].[my_table])",
             [
                 "The sql_table_name property in view order_lines contains a SQL expression"
                 " rather than a table name. Use derived_table for SQL expressions, or provide"
