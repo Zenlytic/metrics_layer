@@ -12,10 +12,12 @@ from liquid.undefined import StrictUndefined as LiquidStrictUndefined
 
 from metrics_layer.core.exceptions import (
     AccessDeniedOrDoesNotExistException,
+    MetricsLayerException,
     QueryError,
 )
 
 from .base import MetricsLayerBase, SQLReplacement
+from .definitions import sql_flavor_to_sqlglot_format
 from .field import Field, ZenlyticFieldType
 from .filter import Filter
 from .join import ZenlyticJoinRelationship, ZenlyticJoinType
@@ -397,6 +399,25 @@ class View(MetricsLayerBase, SQLReplacement):
             "reference_id": self.name,
         }
 
+    def _connection_sqlglot_dialect(self) -> Union[str, None]:
+        """The sqlglot dialect of this view's connection, or None when it can't be told.
+
+        Same lookup as ``Field._derive_query_type``, but returns None instead of raising:
+        a missing model is reported by its own validation error, and a project loaded
+        without connections has an empty ``connection_lookup``.
+        """
+        try:
+            model = self.model
+        except AccessDeniedOrDoesNotExistException:
+            return None
+        connection_type = self.project.connection_lookup.get(model.connection) if model else None
+        if not connection_type:
+            return None
+        try:
+            return sql_flavor_to_sqlglot_format(connection_type)
+        except MetricsLayerException:
+            return None
+
     def collect_errors(self, metrics_must_have_dates: bool = True):
         try:
             fields = self.fields(show_hidden=True)
@@ -514,20 +535,23 @@ class View(MetricsLayerBase, SQLReplacement):
         elif "sql_table_name" in self._definition and isinstance(self._definition["sql_table_name"], str):
             raw = self._definition["sql_table_name"]
             if "-- if" not in raw and "ref(" not in raw:
-                # Parse under the default dialect first, then dialects whose
-                # identifier quoting the default parser rejects (BigQuery
-                # backticks, T-SQL brackets). A subquery wrapped in parentheses
-                # like ``(SELECT ... FROM `proj`.ds.tbl)`` raises a ParseError
-                # under the default dialect; without the retry that error is
-                # swallowed and the invalid value slips through unvalidated.
-                # The retries see templates swapped for a plain identifier, so a templated
+                # Parse in the dialect of the view's connection. A subquery wrapped in
+                # parentheses like ``(SELECT ... FROM `proj`.ds.tbl)`` raises a ParseError
+                # under the default dialect, so without it the error was swallowed and the
+                # invalid value slipped through unvalidated. When the connection type isn't
+                # known (a project loaded without connections), try the default dialect and
+                # then those whose identifier quoting it rejects (BigQuery backticks, T-SQL
+                # brackets).
+                # Dialect parses see templates swapped for a plain identifier, so a templated
                 # table name stays a table and a templated subquery stays a subquery; the
                 # default parse reads the value as written, as it always has. A dialect
                 # whose tokenizer rejects the value (TokenError, e.g. an unclosed bracket)
                 # is skipped like one whose parser does.
                 parsed = None
                 untemplated = _SQL_TABLE_NAME_TEMPLATE.sub("zenlytic_template", raw)
-                for dialect in (None, "bigquery", "tsql"):
+                connection_dialect = self._connection_sqlglot_dialect()
+                dialects = (connection_dialect,) if connection_dialect else (None, "bigquery", "tsql")
+                for dialect in dialects:
                     try:
                         parsed = sqlglot.parse_one(raw if dialect is None else untemplated, read=dialect)
                         break
