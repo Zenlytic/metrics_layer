@@ -6,6 +6,11 @@ import pandas as pd
 
 from metrics_layer.core.model.definitions import Definitions
 
+# Text that metrics_layer reads as a Jinja or Liquid template, or as a field reference, in a field's sql
+TEMPLATE_MARKERS = ("{{", "{%", "${")
+# A column name, or a BigQuery nested field path, that is safe to write into SQL unquoted
+PLAIN_COLUMN_PATH = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*")
+
 
 class SeedMetricsLayer:
     default_views_path = "views"
@@ -587,25 +592,7 @@ class SeedMetricsLayer:
                 metrics_layer_type = self._teradata_type_lookup.get(stripped_data_type, "string")
             else:
                 raise NotImplementedError(f"Unknown connection type: {self.connection.type}")
-            # Add quotes for certain db only because we've seen issues with column names with special chars
-            if self.connection.type in {
-                Definitions.druid,
-                Definitions.trino,
-                Definitions.athena,
-                Definitions.snowflake,
-                Definitions.duck_db,
-                Definitions.postgres,
-                Definitions.redshift,
-                Definitions.sql_server,
-                Definitions.azure_synapse,
-                Definitions.teradata,
-            }:
-                column_name = '"' + row["COLUMN_NAME"] + '"'
-            elif self.connection.type == Definitions.mysql:
-                column_name = "`" + row["COLUMN_NAME"] + "`"
-            else:
-                column_name = row["COLUMN_NAME"]
-            sql = "${TABLE}." + column_name
+            sql = "${TABLE}." + self.quote_column_name(row["COLUMN_NAME"])
 
             field = {"name": name, "sql": sql}
 
@@ -660,6 +647,38 @@ class SeedMetricsLayer:
                     field["searchable"] = False
 
         return fields
+
+    def quote_column_name(self, column_name: str) -> str:
+        """Write a column name from the warehouse into a field's sql as an identifier, never as code."""
+        if any(marker in column_name for marker in TEMPLATE_MARKERS):
+            raise ValueError(
+                f"The column {column_name!r} contains template or field reference syntax, so it cannot"
+                " be seeded. Rename the column, or add its field by hand."
+            )
+        # Add quotes for certain db only because we've seen issues with column names with special chars
+        if self.connection.type in {
+            Definitions.druid,
+            Definitions.trino,
+            Definitions.athena,
+            Definitions.snowflake,
+            Definitions.duck_db,
+            Definitions.postgres,
+            Definitions.redshift,
+            Definitions.sql_server,
+            Definitions.azure_synapse,
+            Definitions.teradata,
+        }:
+            return '"' + column_name.replace('"', '""') + '"'
+        if self.connection.type == Definitions.mysql:
+            return "`" + column_name.replace("`", "``") + "`"
+        # BigQuery and Databricks names stay unquoted, which keeps BigQuery nested paths working
+        if PLAIN_COLUMN_PATH.fullmatch(column_name):
+            return column_name
+        if self.connection.type == Definitions.databricks:
+            return "`" + column_name.replace("`", "``") + "`"
+        if "`" in column_name or "\\" in column_name:
+            raise ValueError(f"The column {column_name!r} cannot be quoted safely, so it cannot be seeded.")
+        return "`" + column_name + "`"
 
     def column_cardinalities_query(
         self,

@@ -190,6 +190,9 @@ class Field(MetricsLayerBase, SQLReplacement):
         "window",
     )
     internal_properties = ("is_dynamic_field", "promotable", "parent_sql_query")
+    # False only on the field that carries a query's literal filter (see MetricsLayerFilter). A class
+    # attribute, so no key in a field's definition can change it.
+    _renders_templates = True
 
     def __init__(self, definition: dict, view) -> None:
         self.defaults = {"type": "string", "primary_key": False, "datatype": "timestamp"}
@@ -500,6 +503,9 @@ class Field(MetricsLayerBase, SQLReplacement):
         return result.hexdigest()
 
     def sql_replacement_func(self, sql: str):
+        # Literal filters carry query text, which is SQL to pass through, never a template
+        if not self._renders_templates:
+            return sql
         query_attributes = {"dimension_group": self.dimension_group}
         return self.view.jinja_replacements(
             sql, {"user_attributes": self.view.project._user, "query_attributes": query_attributes}
