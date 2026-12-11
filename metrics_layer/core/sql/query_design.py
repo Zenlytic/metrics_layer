@@ -378,7 +378,7 @@ class MetricsLayerDesign:
             fields.append(field)
             for filter_dict in f.filter_dict():
                 filter_sql = Filter.sql_query(
-                    field_sql, filter_dict["expression"], filter_dict["value"], field.type
+                    field_sql, filter_dict["expression"], filter_dict["value"], field.type, self.query_type
                 )
                 conditions.append(str(filter_sql))
         return conditions, fields

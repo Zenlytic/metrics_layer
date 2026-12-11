@@ -12,6 +12,7 @@ from pypika.terms import LiteralValue
 from metrics_layer.core.exceptions import QueryError
 
 from .base import MetricsLayerBase
+from .definitions import Definitions
 from .week_start_day_types import WeekStartDayTypes
 
 if TYPE_CHECKING:
@@ -491,6 +492,14 @@ class Filter(MetricsLayerBase):
         return date_obj.strftime("%Y-%m-%dT%H:%M:%S")
 
     @staticmethod
+    def _escape_backslashes(value):
+        if isinstance(value, str):
+            return value.replace("\\", "\\\\")
+        if isinstance(value, (list, tuple)):
+            return [Filter._escape_backslashes(v) for v in value]
+        return value
+
+    @staticmethod
     def translate_looker_filters_to_sql(
         sql: str,
         filters: list,
@@ -541,8 +550,14 @@ class Filter(MetricsLayerBase):
         return case_sql
 
     @staticmethod
-    def sql_query(sql_to_compare: str, expression_type: str, value, field_datatype: str):
+    def sql_query(
+        sql_to_compare: str, expression_type: str, value, field_datatype: str, query_type: str = None
+    ):
         field = LiteralValue(sql_to_compare)
+        # pypika only doubles single quotes, so on these warehouses a backslash in the value
+        # could escape the closing quote. Pass query_type wherever the warehouse is known.
+        if query_type in Definitions.backslash_escapes_in_strings:
+            value = Filter._escape_backslashes(value)
         if (
             expression_type
             in {MetricsLayerFilterExpressionType.IsIn, MetricsLayerFilterExpressionType.IsNotIn}

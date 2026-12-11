@@ -41,6 +41,9 @@ class Definitions:
     ]
     no_semicolon_warehouses = [druid, trino, athena]
     needs_datetime_cast = [bigquery, trino, athena]
+    # Warehouses that read a backslash in a string literal as an escape character, so a value's
+    # backslashes must be doubled for the value to stay inside its quotes
+    backslash_escapes_in_strings = [snowflake, bigquery, databricks, mysql, redshift]
     supported_warehouses_text = ", ".join(supported_warehouses)
 
     does_not_exist = "__DOES_NOT_EXIST__"

@@ -338,13 +338,15 @@ class MetricsLayerFilter(MetricsLayerBase):
                     value = datatype_cast(self.field, f["value"])
                 else:
                     value = f["value"]
-                criteria.append(Filter.sql_query(field_sql, f["expression"], value, self.field.type))
+                criteria.append(
+                    Filter.sql_query(field_sql, f["expression"], value, self.field.type, self.query_type)
+                )
             return Criterion.all(criteria)
         if isinstance(self.field, MetricsLayerField):
             field_datatype = self.field.type
         else:
             field_datatype = "unknown"
-        return Filter.sql_query(field_sql, self.expression_type, self.value, field_datatype)
+        return Filter.sql_query(field_sql, self.expression_type, self.value, field_datatype, self.query_type)
 
     def cte(self, query_class, design_class):
         if not self.is_group_by:

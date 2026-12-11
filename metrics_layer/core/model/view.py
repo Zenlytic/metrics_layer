@@ -177,6 +177,7 @@ class View(MetricsLayerBase, SQLReplacement):
                                 filter_dict["expression"],
                                 filter_dict["value"],
                                 field.type,
+                                query_type,
                             )
                         )
                     )
