@@ -329,7 +329,10 @@ class MetricsLayerFilter(MetricsLayerBase):
         else:
             extra_args = {"field_type": "measure", "type": "number"}
         view = self.design.get_view(self.design.base_view_name)
+        # A literal filter is SQL from the query (or an access filter built from user attribute
+        # values), not from the data model, so it is not rendered as a Jinja template.
         field = MetricsLayerField({"sql": self.literal, "name": None, **extra_args}, view=view)
+        field._renders_templates = False
         return field.sql_query(self.query_type, functional_pk=self.design.functional_pk())
 
     def criterion(self, field_sql: str) -> Criterion:
