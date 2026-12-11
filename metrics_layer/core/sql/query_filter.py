@@ -1,5 +1,6 @@
 import datetime
 import json
+import re
 from typing import Dict
 
 import pandas as pd
@@ -21,7 +22,20 @@ from metrics_layer.core.sql.query_dialect import query_lookup
 from metrics_layer.core.sql.query_errors import ParseError
 
 
+# Date and time text, the only text datatype_cast writes into the SQL
+DATETIME_TEXT = re.compile(r"\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?")
+
+
+def is_datetime_value(value) -> bool:
+    if isinstance(value, (datetime.datetime, datetime.date)):
+        return True
+    return isinstance(value, str) and DATETIME_TEXT.fullmatch(value) is not None
+
+
 def datatype_cast(field, value):
+    # The value is written into the SQL text without pypika quoting it, so only dates and times are allowed
+    if not is_datetime_value(value):
+        raise QueryError(f"The filter value {value!r} is not a date or time and cannot be cast")
     if field.datatype.upper() in {"DATE", "DATETIME"}:
         return LiteralValue(f"CAST(CAST('{value}' AS TIMESTAMP) AS {field.datatype.upper()})")
     return LiteralValue(f"CAST('{value}' AS {field.datatype.upper()})")
@@ -334,7 +348,8 @@ class MetricsLayerFilter(MetricsLayerBase):
                 "timezone": self.timezone,
             }
             for f in Filter(filter_dict).filter_dict():
-                if self.query_type in Definitions.needs_datetime_cast:
+                # Only dates are cast: any other value is quoted by pypika like other filters
+                if self.query_type in Definitions.needs_datetime_cast and is_datetime_value(f["value"]):
                     value = datatype_cast(self.field, f["value"])
                 else:
                     value = f["value"]
