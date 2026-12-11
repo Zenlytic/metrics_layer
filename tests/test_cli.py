@@ -373,10 +373,8 @@ def test_cli_seed_metrics_layer(
                 Definitions.teradata,
             }:
                 assert cross_sell["sql"] == '${TABLE}."@CRoSSell P-roduct:"'
-            elif query_type == Definitions.mysql:
-                assert cross_sell["sql"] == "${TABLE}.`@CRoSSell P-roduct:`"
             else:
-                assert cross_sell["sql"] == "${TABLE}.@CRoSSell P-roduct:"
+                assert cross_sell["sql"] == "${TABLE}.`@CRoSSell P-roduct:`"
 
             assert date["type"] == "time"
             if query_type in {
